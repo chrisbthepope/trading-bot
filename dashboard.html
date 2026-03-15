@@ -1,0 +1,1182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trading Signal Scanner</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    :root {
+      --bg:        #0a0a0f;
+      --card:      #12121a;
+      --card-alt:  #0f0f17;
+      --border:    #1e1e2e;
+      --border-hi: #2a2a3e;
+      --green:     #00ff88;
+      --red:       #ff3366;
+      --blue:      #4f8ef7;
+      --purple:    #7c6af7;
+      --yellow:    #fbbf24;
+      --orange:    #f97316;
+      --text:      #e2e8f0;
+      --muted:     #64748b;
+      --dim:       #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body { background: var(--bg); color: var(--text); font-family: 'Inter','Segoe UI',system-ui,sans-serif; min-height: 100vh; }
+
+    /* ── Glows ── */
+    .glow-green { box-shadow: 0 0 20px rgba(0,255,136,.12), 0 0 40px rgba(0,255,136,.05); }
+    .glow-red   { box-shadow: 0 0 20px rgba(255,51,102,.12), 0 0 40px rgba(255,51,102,.05); }
+
+    /* ── Cards ── */
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; transition: border-color .2s, transform .2s; }
+    .card:hover { border-color: var(--border-hi); transform: translateY(-1px); }
+    .card-long  { border-top: 2px solid var(--green); }
+    .card-short { border-top: 2px solid var(--red); }
+    .card-stale { opacity: .6; }
+
+    /* ── Badges ── */
+    .badge-long  { background: rgba(0,255,136,.15); color: var(--green); border: 1px solid rgba(0,255,136,.3); }
+    .badge-short { background: rgba(255,51,102,.15); color: var(--red);   border: 1px solid rgba(255,51,102,.3); }
+    .badge-stale-warn { background: rgba(251,191,36,.15); color: var(--yellow); border: 1px solid rgba(251,191,36,.4); }
+    .badge-stale-old  { background: rgba(249,115,22,.15); color: var(--orange); border: 1px solid rgba(249,115,22,.4); }
+
+    /* ── Stat cards ── */
+    .stat-card { background: var(--card-alt); border: 1px solid var(--border); border-radius: 10px; }
+
+    /* ── Confidence bar ── */
+    .conf-bar-bg { background: #1e1e2e; border-radius: 999px; height: 6px; }
+    .conf-bar    { border-radius: 999px; height: 6px; transition: width .8s ease; }
+
+    /* ── Condition dots ── */
+    .dot-ok   { color: var(--green); }
+    .dot-fail { color: #2d2d3f; }
+
+    /* ── Search ── */
+    .search-input { background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+                    color: var(--text); padding: 6px 12px; outline: none; transition: border-color .2s; }
+    .search-input:focus { border-color: var(--blue); }
+
+    /* ── Modal ── */
+    .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.7); backdrop-filter: blur(4px);
+                     z-index: 50; display: flex; align-items: center; justify-content: center; }
+    .modal-box { background: var(--card); border: 1px solid var(--border-hi); border-radius: 16px;
+                 max-width: 560px; width: 94%; max-height: 90vh; overflow-y: auto; padding: 24px; }
+
+    /* ── Tabs ── */
+    .tab-btn { border-bottom: 2px solid transparent; padding: 6px 0; font-size: .8rem;
+               color: var(--muted); cursor: pointer; transition: color .15s, border-color .15s; }
+    .tab-btn.active { color: var(--text); border-color: var(--blue); }
+
+    /* ── Sparkline ── */
+    .sparkline-wrap { float: right; margin-left: 8px; opacity: .85; }
+    .sparkline-wrap:hover { opacity: 1; }
+
+    /* ── Chip ── */
+    .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px;
+            font-size: .7rem; font-weight: 600; cursor: pointer; border: 1px solid var(--border);
+            background: var(--card-alt); color: var(--dim); transition: border-color .15s, color .15s; }
+    .chip:hover { border-color: var(--blue); color: var(--text); }
+
+    /* ── Toast ── */
+    #toast-container { position: fixed; bottom: 24px; right: 24px; z-index: 9999;
+                       display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+    .toast { pointer-events: auto; padding: 10px 16px; border-radius: 10px; font-size: .8rem; font-weight: 500;
+             border: 1px solid; min-width: 200px; max-width: 320px;
+             transform: translateX(120%); transition: transform .3s ease; }
+    .toast.show { transform: translateX(0); }
+    .toast-success { background: rgba(0,255,136,.12); color: var(--green); border-color: rgba(0,255,136,.3); }
+    .toast-error   { background: rgba(255,51,102,.12); color: var(--red);   border-color: rgba(255,51,102,.3); }
+    .toast-info    { background: rgba(79,142,247,.12); color: var(--blue);  border-color: rgba(79,142,247,.3); }
+
+    /* ── Config panel ── */
+    #config-panel { background: var(--card); border: 1px solid var(--border-hi); border-radius: 12px;
+                    padding: 16px; margin-bottom: 16px; }
+    .cfg-label { font-size: .72rem; color: var(--muted); margin-bottom: 2px; display: block; }
+    .cfg-input { width: 100%; background: var(--card-alt); border: 1px solid var(--border); border-radius: 6px;
+                 color: var(--text); padding: 4px 8px; font-size: .8rem; outline: none; }
+    .cfg-input:focus { border-color: var(--blue); }
+
+    /* ── History / Journal tables ── */
+    .data-table { width: 100%; border-collapse: collapse; font-size: .75rem; }
+    .data-table th { color: var(--muted); font-weight: 500; padding: 6px 8px; text-align: left;
+                     border-bottom: 1px solid var(--border); }
+    .data-table td { padding: 5px 8px; border-bottom: 1px solid rgba(30,30,46,.6); }
+    .data-table tr:hover td { background: rgba(255,255,255,.02); }
+
+    /* ── Scrollbar ── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border-hi); border-radius: 999px; }
+
+    /* ── Collapsible sections ── */
+    .section-toggle { cursor: pointer; user-select: none; }
+    .section-toggle:hover { color: var(--text); }
+  </style>
+</head>
+<body>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<!-- ══════════════════ HEADER ══════════════════ -->
+<header class="border-b border-[var(--border)] px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-40"
+        style="background:rgba(10,10,15,.95);backdrop-filter:blur(12px)">
+  <div class="flex items-center gap-3">
+    <div class="w-2 h-2 rounded-full bg-[var(--green)] animate-pulse" id="live-dot"></div>
+    <span class="font-semibold text-sm tracking-wide">Signal Scanner</span>
+    <span id="market-badge" class="text-xs px-2 py-0.5 rounded-full border font-semibold"></span>
+  </div>
+  <div class="flex items-center gap-2">
+    <input id="search" class="search-input text-sm w-40" placeholder="Search… (/)" />
+    <button id="cfg-toggle-btn" onclick="toggleConfigPanel()"
+            class="text-[var(--muted)] hover:text-[var(--text)] transition-colors p-1 rounded"
+            title="Parameters">
+      ⚙
+    </button>
+    <button onclick="triggerRefresh()"
+            class="text-xs px-3 py-1.5 rounded-lg border border-[var(--border)] hover:border-[var(--border-hi)] text-[var(--muted)] hover:text-[var(--text)] transition-colors">
+      Refresh
+    </button>
+  </div>
+</header>
+
+<!-- ══════════════════ STATS BAR ══════════════════ -->
+<div class="px-6 py-3 flex flex-wrap gap-3 border-b border-[var(--border)]">
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[80px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">Signals</span>
+    <span id="stat-signals" class="text-lg font-bold text-[var(--green)]">—</span>
+  </div>
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[80px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">Scans</span>
+    <span id="stat-scans" class="text-lg font-bold">—</span>
+  </div>
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[80px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">Positions</span>
+    <span id="stat-positions" class="text-lg font-bold">—</span>
+  </div>
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[100px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">SPY</span>
+    <div class="flex items-center gap-1">
+      <span id="stat-spy" class="text-lg font-bold">—</span>
+      <span id="stat-spy-dist" class="text-[10px]"></span>
+    </div>
+  </div>
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[80px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">Daily P&L</span>
+    <span id="stat-pnl" class="text-lg font-bold">—</span>
+  </div>
+  <div class="stat-card px-4 py-2 flex flex-col items-center min-w-[80px]">
+    <span class="text-[10px] text-[var(--muted)] uppercase tracking-wider">Updated</span>
+    <span id="stat-updated" class="text-xs font-mono text-[var(--muted)]">—</span>
+  </div>
+</div>
+
+<!-- ══════════════════ MAIN ══════════════════ -->
+<main class="px-6 py-4 max-w-[1400px] mx-auto">
+
+  <!-- Config panel (hidden by default) -->
+  <div id="config-panel" class="hidden">
+    <div class="flex items-center justify-between mb-3">
+      <span class="text-sm font-semibold">Scanner Parameters</span>
+      <button onclick="saveConfig()" class="text-xs px-3 py-1 rounded-lg text-[var(--bg)] font-semibold"
+              style="background:var(--blue)">Save</button>
+    </div>
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" id="cfg-fields"></div>
+    <p class="text-[10px] text-[var(--muted)] mt-2">Changes apply at the next scan cycle — no restart needed.</p>
+  </div>
+
+  <!-- Ticker analyze bar (always visible) -->
+  <div class="flex gap-2 mb-4">
+    <input id="ticker-bar" class="search-input flex-1 text-sm" placeholder="Analyze any ticker — type symbol and press Enter (e.g. AAPL, TSLA)"
+           maxlength="10"
+           onkeydown="if(event.key==='Enter')analyzeFromBar()" />
+    <button onclick="analyzeFromBar()"
+            class="text-xs px-4 py-1.5 rounded-lg font-semibold text-white"
+            style="background:var(--blue)">Analyze</button>
+  </div>
+
+  <!-- Watchlist strip -->
+  <div class="mb-4 flex flex-wrap items-center gap-2">
+    <span class="text-xs text-[var(--muted)]">Watchlist:</span>
+    <div id="wl-chips" class="flex flex-wrap gap-1.5"></div>
+    <button onclick="openWatchlistModal()"
+            class="chip">+ Add / Edit</button>
+  </div>
+
+  <!-- Two-column layout: signals | side-panel -->
+  <div class="flex gap-6 items-start">
+
+    <!-- LEFT: Signals + Skipped + History -->
+    <div class="flex-1 min-w-0">
+
+      <!-- Signal cards -->
+      <div id="signals-wrap">
+        <div id="empty-state" class="text-center py-16">
+          <div class="text-4xl mb-3">📡</div>
+          <p id="empty-msg" class="text-[var(--muted)] text-sm font-medium">Waiting for scanner…</p>
+          <p id="empty-hint" class="text-[var(--muted)] text-xs mt-1 opacity-70">Run scanner.py to see signals — or analyze any ticker above</p>
+        </div>
+        <div id="signal-cards" class="grid gap-4 hidden"
+             style="grid-template-columns: repeat(auto-fill, minmax(340px, 1fr))"></div>
+      </div>
+
+      <!-- Positions -->
+      <div id="positions-wrap" class="mt-6 hidden">
+        <h2 class="text-xs font-semibold uppercase tracking-widest text-[var(--muted)] mb-3">Open Positions</h2>
+        <div id="positions-list" class="flex flex-col gap-2"></div>
+      </div>
+
+      <!-- Skipped -->
+      <div id="skipped-wrap" class="mt-6">
+        <div class="flex items-center gap-2 mb-2 section-toggle text-[var(--muted)]"
+             onclick="toggleSection('skipped-body')">
+          <span class="text-xs font-semibold uppercase tracking-widest">Skipped</span>
+          <span id="skipped-count" class="text-xs"></span>
+          <span class="ml-auto text-xs" id="skipped-arrow">▼</span>
+        </div>
+        <div id="skipped-body">
+          <div id="skipped-list" class="flex flex-col gap-1"></div>
+        </div>
+      </div>
+
+      <!-- Signal History -->
+      <div id="history-wrap" class="mt-6 hidden">
+        <div class="flex items-center gap-2 mb-2 section-toggle text-[var(--muted)]"
+             onclick="toggleSection('history-body')">
+          <span class="text-xs font-semibold uppercase tracking-widest">Signal History</span>
+          <span id="history-count" class="text-xs"></span>
+          <span class="ml-auto text-xs" id="history-arrow">▼</span>
+        </div>
+        <div id="history-body">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Time</th><th>Symbol</th><th>Signal</th><th>Price</th>
+                <th>RSI</th><th>Conf</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Trade Journal -->
+      <div id="journal-wrap" class="mt-6 hidden">
+        <div class="flex items-center gap-2 mb-2 section-toggle text-[var(--muted)]"
+             onclick="toggleSection('journal-body')">
+          <span class="text-xs font-semibold uppercase tracking-widest">Trade Journal</span>
+          <span class="ml-auto text-xs" id="journal-arrow">▼</span>
+        </div>
+        <div id="journal-body">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Date/Time</th><th>Symbol</th><th>Side</th><th>Shares</th>
+                <th>Entry</th><th>Stop</th><th>Target</th><th>R:R</th><th>Risk $</th>
+              </tr>
+            </thead>
+            <tbody id="journal-tbody"></tbody>
+          </table>
+          <p id="journal-empty" class="text-center text-xs text-[var(--muted)] py-4 hidden">No trades yet</p>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- RIGHT: Watchlist manager (compact) -->
+    <aside class="w-56 flex-shrink-0 hidden lg:block">
+      <div class="card p-4 mb-4">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-xs font-semibold uppercase tracking-widest text-[var(--muted)]">Watchlist</h3>
+          <button onclick="openWatchlistModal()" class="text-xs text-[var(--blue)] hover:underline">Edit</button>
+        </div>
+        <div id="wl-sidebar" class="flex flex-col gap-1"></div>
+      </div>
+      <div class="card p-4">
+        <h3 class="text-xs font-semibold uppercase tracking-widest text-[var(--muted)] mb-3">Session</h3>
+        <div id="session-stats" class="flex flex-col gap-1 text-xs text-[var(--dim)]"></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- ══════════════════ WATCHLIST MODAL ══════════════════ -->
+<div id="wl-modal" class="modal-overlay hidden" onclick="closeModal(event)">
+  <div class="modal-box" onclick="event.stopPropagation()">
+    <div class="flex items-center justify-between mb-5">
+      <h2 class="font-semibold">Manage Watchlist</h2>
+      <button onclick="closeWatchlistModal()" class="text-[var(--muted)] hover:text-[var(--text)] text-xl leading-none">×</button>
+    </div>
+
+    <!-- Quick-add form -->
+    <div class="flex gap-2 mb-5">
+      <input id="wl-input" class="search-input flex-1" placeholder="Ticker (e.g. AAPL)" maxlength="10"
+             onkeydown="if(event.key==='Enter')addToWatchlist()" />
+      <button onclick="addToWatchlist()"
+              class="text-xs px-4 py-1.5 rounded-lg font-semibold text-[var(--bg)]"
+              style="background:var(--green)">Add</button>
+    </div>
+
+    <!-- Current list -->
+    <div class="mb-4">
+      <p class="text-xs text-[var(--muted)] mb-2">Current watchlist</p>
+      <div id="wl-modal-list" class="flex flex-col gap-1 max-h-60 overflow-y-auto"></div>
+    </div>
+
+    <!-- Analyze button -->
+    <div class="border-t border-[var(--border)] pt-4">
+      <p class="text-xs text-[var(--muted)] mb-2">Deep-analyze any ticker</p>
+      <div class="flex gap-2">
+        <input id="analyze-input" class="search-input flex-1" placeholder="Symbol…" maxlength="10"
+               onkeydown="if(event.key==='Enter')analyzeTicker()" />
+        <button onclick="analyzeTicker()"
+                class="text-xs px-4 py-1.5 rounded-lg font-semibold"
+                style="background:var(--blue);color:#fff">Analyze</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ ANALYZE MODAL ══════════════════ -->
+<div id="analyze-modal" class="modal-overlay hidden" onclick="closeModal(event)">
+  <div class="modal-box" onclick="event.stopPropagation()" style="max-width:640px">
+    <div class="flex items-center justify-between mb-4">
+      <h2 id="analyze-title" class="font-semibold">Analysis</h2>
+      <button onclick="closeAnalyzeModal()" class="text-[var(--muted)] hover:text-[var(--text)] text-xl leading-none">×</button>
+    </div>
+    <div id="analyze-tabs" class="flex gap-5 border-b border-[var(--border)] mb-4">
+      <button class="tab-btn active" onclick="switchTab('overview')">Overview</button>
+      <button class="tab-btn" onclick="switchTab('technical')">Technical</button>
+      <button class="tab-btn" onclick="switchTab('conditions')">Conditions</button>
+      <button class="tab-btn" onclick="switchTab('fundamental')">Fundamental</button>
+    </div>
+    <div id="analyze-body">
+      <div class="text-center py-8 text-[var(--muted)]">Loading…</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// Constants
+// ═══════════════════════════════════════════════════════
+const SIGNALS_URL = 'signals.json';
+const API_URL     = 'http://localhost:8081/analyze';
+const WL_URL      = 'http://localhost:8081/watchlist';
+const TRADES_URL  = 'http://localhost:8081/trades';
+const CONFIG_URL  = 'http://localhost:8081/config';
+const POLL_MS     = 30_000;
+
+// ═══════════════════════════════════════════════════════
+// State
+// ═══════════════════════════════════════════════════════
+let data          = null;
+let analyzeData   = null;
+let currentTab    = 'overview';
+let seenSignals   = new Set();
+let signalHistory = [];
+let cfgData       = {};
+
+try {
+  const raw = sessionStorage.getItem('signalHistory');
+  if (raw) signalHistory = JSON.parse(raw);
+} catch(e) {}
+
+// ═══════════════════════════════════════════════════════
+// Toast
+// ═══════════════════════════════════════════════════════
+function toast(msg, type = 'info', duration = 3000) {
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.textContent = msg;
+  document.getElementById('toast-container').appendChild(el);
+  requestAnimationFrame(() => { requestAnimationFrame(() => el.classList.add('show')); });
+  setTimeout(() => {
+    el.classList.remove('show');
+    setTimeout(() => el.remove(), 350);
+  }, duration);
+}
+
+// ═══════════════════════════════════════════════════════
+// Sparkline SVG
+// ═══════════════════════════════════════════════════════
+function buildSparkline(prices, isLong) {
+  if (!prices || prices.length < 2) return '';
+  const W = 80, H = 28, pad = 2;
+  const mn = Math.min(...prices), mx = Math.max(...prices);
+  const range = mx - mn || 1;
+  const pts = prices.map((v, i) => {
+    const x = pad + (i / (prices.length - 1)) * (W - 2 * pad);
+    const y = H - pad - ((v - mn) / range) * (H - 2 * pad);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  }).join(' ');
+  const col = isLong ? 'var(--green)' : 'var(--red)';
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="display:block">
+    <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round"/>
+  </svg>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// Collapsible sections
+// ═══════════════════════════════════════════════════════
+function toggleSection(id) {
+  const el = document.getElementById(id);
+  const arrowId = id.replace('-body', '-arrow');
+  const arrow   = document.getElementById(arrowId);
+  const hidden  = el.style.display === 'none';
+  el.style.display = hidden ? '' : 'none';
+  if (arrow) arrow.textContent = hidden ? '▼' : '▶';
+}
+
+// ═══════════════════════════════════════════════════════
+// Config panel
+// ═══════════════════════════════════════════════════════
+const CFG_LABELS = {
+  RSI_LONG_MIN:   'RSI Long Min',
+  RSI_LONG_MAX:   'RSI Long Max',
+  RSI_SHORT_MIN:  'RSI Short Min',
+  RSI_SHORT_MAX:  'RSI Short Max',
+  VOLUME_SURGE:   'Vol Surge ×',
+  ATR_MULTIPLIER: 'ATR Mult',
+  MIN_RR:         'Min R:R',
+  MAX_RISK_PCT:   'Risk %',
+};
+
+function toggleConfigPanel() {
+  const panel = document.getElementById('config-panel');
+  const hidden = panel.classList.contains('hidden');
+  panel.classList.toggle('hidden', !hidden);
+  if (hidden) loadConfig();
+}
+
+async function loadConfig() {
+  try {
+    const r = await fetch(CONFIG_URL);
+    if (!r.ok) return;
+    const j = await r.json();
+    cfgData = j.config || {};
+    renderConfigFields();
+  } catch(e) {}
+}
+
+function renderConfigFields() {
+  const wrap = document.getElementById('cfg-fields');
+  wrap.innerHTML = '';
+  Object.entries(CFG_LABELS).forEach(([key, label]) => {
+    const val = cfgData[key] ?? '';
+    wrap.innerHTML += `
+      <div>
+        <label class="cfg-label">${label}</label>
+        <input class="cfg-input" id="cfg-${key}" type="number" step="any" value="${val}" />
+      </div>`;
+  });
+}
+
+async function saveConfig() {
+  const payload = {};
+  Object.keys(CFG_LABELS).forEach(key => {
+    const el = document.getElementById(`cfg-${key}`);
+    if (el && el.value !== '') payload[key] = parseFloat(el.value);
+  });
+  try {
+    const r = await fetch(CONFIG_URL, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload),
+    });
+    const j = await r.json();
+    if (j.status === 'ok') {
+      cfgData = j.config;
+      toast('Config saved — applies on next scan', 'success');
+    } else {
+      toast(j.error || 'Save failed', 'error');
+    }
+  } catch(e) {
+    toast('API unavailable', 'error');
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Signal history
+// ═══════════════════════════════════════════════════════
+function addToHistory(sig) {
+  signalHistory.unshift({
+    time:   sig.timestamp || '',
+    symbol: sig.symbol,
+    signal: sig.signal,
+    price:  sig.price,
+    rsi:    sig.rsi,
+    conf:   sig.confidence,
+  });
+  if (signalHistory.length > 100) signalHistory.length = 100;
+  try { sessionStorage.setItem('signalHistory', JSON.stringify(signalHistory)); } catch(e) {}
+}
+
+function renderHistory() {
+  const wrap = document.getElementById('history-wrap');
+  const cnt  = document.getElementById('history-count');
+  const tbody= document.getElementById('history-tbody');
+  if (signalHistory.length === 0) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  cnt.textContent = `(${signalHistory.length})`;
+  tbody.innerHTML = signalHistory.map(r => {
+    const col = r.signal === 'LONG' ? 'var(--green)' : 'var(--red)';
+    return `<tr>
+      <td class="font-mono text-[var(--muted)]">${r.time}</td>
+      <td class="font-bold">${r.symbol}</td>
+      <td style="color:${col};font-weight:600">${r.signal}</td>
+      <td>$${r.price}</td>
+      <td>${r.rsi}</td>
+      <td>${r.conf}%</td>
+    </tr>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// Trade journal
+// ═══════════════════════════════════════════════════════
+async function loadTradeJournal() {
+  try {
+    const r = await fetch(TRADES_URL);
+    if (!r.ok) return;
+    const j = await r.json();
+    renderTradeJournal(j.trades || []);
+  } catch(e) {}
+}
+
+const JOURNAL_LIMIT = 50;
+
+function renderTradeJournal(trades) {
+  const wrap  = document.getElementById('journal-wrap');
+  const tbody = document.getElementById('journal-tbody');
+  const empty = document.getElementById('journal-empty');
+  if (trades.length === 0) {
+    wrap.classList.remove('hidden');
+    tbody.innerHTML = '';
+    empty.classList.remove('hidden');
+    return;
+  }
+  wrap.classList.remove('hidden');
+  empty.classList.add('hidden');
+  const recent = [...trades].reverse().slice(0, JOURNAL_LIMIT);
+  tbody.innerHTML = recent.map(t => {
+    const col = (t.side||'').toLowerCase() === 'buy' ? 'var(--green)' : 'var(--red)';
+    return `<tr>
+      <td class="font-mono text-[var(--muted)]">${t.datetime||''}</td>
+      <td class="font-bold">${t.symbol||''}</td>
+      <td style="color:${col};font-weight:600">${(t.side||'').toUpperCase()}</td>
+      <td>${t.shares||''}</td>
+      <td>$${parseFloat(t.entry||0).toFixed(2)}</td>
+      <td>$${parseFloat(t.stop||0).toFixed(2)}</td>
+      <td>$${parseFloat(t.target||0).toFixed(2)}</td>
+      <td>${parseFloat(t.rr||0).toFixed(1)}</td>
+      <td>$${parseFloat(t.risk_usd||0).toFixed(2)}</td>
+    </tr>`;
+  }).join('');
+  if (trades.length > JOURNAL_LIMIT) {
+    tbody.innerHTML += `<tr><td colspan="9" class="text-center text-xs text-[var(--muted)] py-2">
+      Showing last ${JOURNAL_LIMIT} of ${trades.length} trades
+    </td></tr>`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Fetch + render signals.json
+// ═══════════════════════════════════════════════════════
+async function fetchData() {
+  try {
+    const r = await fetch(SIGNALS_URL + '?_=' + Date.now());
+    if (!r.ok) throw new Error(r.status);
+    data = await r.json();
+    render();
+  } catch(e) {
+    document.getElementById('live-dot').style.background = 'var(--red)';
+  }
+}
+
+function render() {
+  if (!data) return;
+  updateStats();
+  renderWatchlist();
+  updateSeenSignals();
+  // Sort signals by confidence (desc) before rendering
+  const sorted = [...(data.signals || [])].sort((a, b) => (b.confidence || 0) - (a.confidence || 0));
+  renderCards(sorted);
+  renderPositions();
+  renderSkipped();
+  renderHistory();
+  updateEmptyState(sorted);
+}
+
+function updateStats() {
+  const s = data.session || {};
+  const a = data.account || {};
+  document.getElementById('stat-signals').textContent   = data.signals?.length ?? 0;
+  document.getElementById('stat-scans').textContent     = s.scans ?? '—';
+  document.getElementById('stat-positions').textContent = data.positions?.length ?? 0;
+
+  // SPY stat
+  const spyEl   = document.getElementById('stat-spy');
+  const distEl  = document.getElementById('stat-spy-dist');
+  if (data.spy_bullish === null || data.spy_bullish === undefined) {
+    spyEl.textContent  = '—';
+    distEl.textContent = '';
+  } else {
+    const bull = data.spy_bullish;
+    spyEl.textContent  = bull ? 'BULL' : 'BEAR';
+    spyEl.style.color  = bull ? 'var(--green)' : 'var(--red)';
+    if (data.spy_vwap_dist != null) {
+      const d = parseFloat(data.spy_vwap_dist);
+      distEl.textContent = (d >= 0 ? '+' : '') + d.toFixed(2) + '%';
+      distEl.style.color = d >= 0 ? 'var(--green)' : 'var(--red)';
+    }
+  }
+
+  // Daily P&L
+  const loss = a.daily_loss_pct || 0;
+  const pnlEl = document.getElementById('stat-pnl');
+  pnlEl.textContent = loss ? `-${loss.toFixed(2)}%` : '0%';
+  pnlEl.style.color = loss > 0 ? 'var(--red)' : 'var(--green)';
+
+  // Updated time
+  if (data.last_updated) {
+    const t = data.last_updated.replace(' ET','').split(' ')[1];
+    document.getElementById('stat-updated').textContent = t;
+  }
+
+  // Market badge
+  const badge = document.getElementById('market-badge');
+  const isOpen = data.market_status === 'OPEN';
+  badge.textContent   = isOpen ? 'OPEN' : 'CLOSED';
+  badge.style.color   = isOpen ? 'var(--green)' : 'var(--muted)';
+  badge.style.borderColor = isOpen ? 'rgba(0,255,136,.3)' : 'var(--border)';
+  badge.style.background  = isOpen ? 'rgba(0,255,136,.08)' : 'transparent';
+  document.getElementById('live-dot').style.background = isOpen ? 'var(--green)' : 'var(--muted)';
+
+  // Session sidebar
+  const sessEl = document.getElementById('session-stats');
+  if (sessEl) {
+    sessEl.innerHTML = [
+      ['Scans', s.scans],
+      ['Total signals', s.total_signals],
+      ['Unique symbols', s.unique_symbols],
+      ['Long', s.long_count],
+      ['Short', s.short_count],
+    ].map(([k,v]) => `<div class="flex justify-between"><span>${k}</span><span class="text-[var(--text)]">${v??'—'}</span></div>`).join('');
+  }
+}
+
+function updateEmptyState(signals) {
+  const empty = document.getElementById('empty-state');
+  const cards = document.getElementById('signal-cards');
+  const msg   = document.getElementById('empty-msg');
+  const hint  = document.getElementById('empty-hint');
+
+  if (signals && signals.length > 0) {
+    empty.classList.add('hidden');
+    cards.classList.remove('hidden');
+    return;
+  }
+  empty.classList.remove('hidden');
+  cards.classList.add('hidden');
+
+  if (!data) {
+    msg.textContent  = 'Waiting for scanner…';
+    hint.textContent = 'Run scanner.py to see signals — or analyze any ticker above';
+    return;
+  }
+
+  const wl = data.watchlist || [];
+  if (wl.length === 0) {
+    msg.textContent  = 'Watchlist is empty';
+    hint.textContent = 'Add tickers via the watchlist panel or run screener.py';
+  } else if (data.market_status !== 'OPEN') {
+    msg.textContent  = 'Market is closed';
+    hint.textContent = 'Signals appear during market hours (9:30–4 PM ET) — analyze any ticker above';
+  } else {
+    msg.textContent  = 'No signals this cycle';
+    hint.textContent = `Watching ${wl.length} ticker${wl.length === 1 ? '' : 's'} — scanner checks every 5 min`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Watchlist
+// ═══════════════════════════════════════════════════════
+function renderWatchlist() {
+  const wl     = data.watchlist || [];
+  const chips  = document.getElementById('wl-chips');
+  const sidebar= document.getElementById('wl-sidebar');
+
+  chips.innerHTML = wl.map(s =>
+    `<span class="chip" onclick="openAnalyzeFor('${s}')">${s}</span>`
+  ).join('');
+
+  if (sidebar) {
+    sidebar.innerHTML = wl.length
+      ? wl.map(s => `<div class="flex items-center justify-between gap-2 text-xs py-0.5">
+          <span class="cursor-pointer hover:text-[var(--blue)]" onclick="openAnalyzeFor('${s}')">${s}</span>
+          <button onclick="removeFromWatchlist('${s}')" class="text-[var(--muted)] hover:text-[var(--red)] text-base leading-none">×</button>
+        </div>`).join('')
+      : '<p class="text-xs text-[var(--muted)]">Empty</p>';
+  }
+
+  // Modal list (if open)
+  renderModalList(wl);
+}
+
+function renderModalList(wl) {
+  const el = document.getElementById('wl-modal-list');
+  if (!el) return;
+  el.innerHTML = wl.length
+    ? wl.map(s => `<div class="flex items-center justify-between gap-2 py-1.5 border-b border-[var(--border)]">
+        <span class="text-sm font-semibold">${s}</span>
+        <button onclick="removeFromWatchlist('${s}')"
+                class="text-xs text-[var(--muted)] hover:text-[var(--red)] transition-colors">Remove</button>
+      </div>`).join('')
+    : '<p class="text-xs text-[var(--muted)] text-center py-4">Watchlist is empty</p>';
+}
+
+async function wlCall(action, symbol) {
+  try {
+    const r = await fetch(WL_URL, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ action, symbol }),
+    });
+    const j = await r.json();
+    if (j.status === 'ok') {
+      if (data) data.watchlist = j.watchlist;
+      renderWatchlist();
+      toast(`${action === 'add' ? 'Added' : 'Removed'} ${symbol}`,
+            action === 'add' ? 'success' : 'info');
+    } else {
+      toast(j.error || 'Failed', 'error');
+    }
+  } catch(e) {
+    toast('API server not running (port 8081)', 'error');
+  }
+}
+
+async function addToWatchlist() {
+  const inp = document.getElementById('wl-input');
+  const sym = inp.value.trim().toUpperCase();
+  if (!sym) return;
+  await wlCall('add', sym);
+  inp.value = '';
+}
+
+async function removeFromWatchlist(sym) {
+  await wlCall('remove', sym);
+}
+
+// ═══════════════════════════════════════════════════════
+// Signal cards
+// ═══════════════════════════════════════════════════════
+function updateSeenSignals() {
+  (data.signals || []).forEach(sig => {
+    const key = sig.symbol + '_' + sig.timestamp;
+    if (!seenSignals.has(key)) {
+      seenSignals.add(key);
+      addToHistory(sig);
+    }
+  });
+}
+
+function renderCards(signals) {
+  const grid = document.getElementById('signal-cards');
+  const q    = document.getElementById('search').value.toLowerCase().trim();
+  const filtered = q ? signals.filter(s => s.symbol.toLowerCase().includes(q)) : signals;
+  grid.innerHTML = filtered.map(buildCard).join('');
+}
+
+function buildCard(sig) {
+  const isLong  = sig.signal === 'LONG';
+  const col     = isLong ? 'var(--green)' : 'var(--red)';
+  const now     = Date.now() / 1000;
+  const ts      = data?.last_updated_ts;
+  const stale   = ts ? (now - ts) : 0;
+  const staleClass = stale > 600 ? 'badge-stale-old' : stale > 300 ? 'badge-stale-warn' : '';
+  const cardClass  = isLong ? 'card-long glow-green' : 'card-short glow-red';
+  const sparkSvg   = buildSparkline(sig.sparkline, isLong);
+  const rvol       = sig.rvol > 0;
+  const rvolLabel  = rvol
+    ? `<span title="Same-time-of-day historical avg">RVOL ${sig.rvol.toFixed(1)}×</span>`
+    : `<span title="20-bar rolling average">VOL ${sig.vol_ratio.toFixed(1)}×</span>`;
+  const confColor  = sig.confidence >= 70 ? 'var(--green)' : sig.confidence >= 45 ? 'var(--yellow)' : 'var(--red)';
+
+  return `<div class="card ${cardClass} p-4 cursor-pointer" onclick="openAnalyzeFor('${sig.symbol}')">
+    <div class="flex items-start justify-between gap-2 mb-3">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="text-lg font-bold">${sig.symbol}</span>
+          <span class="text-xs px-2 py-0.5 rounded-full font-semibold ${isLong ? 'badge-long' : 'badge-short'}">${sig.signal}</span>
+          ${staleClass ? `<span class="text-xs px-1.5 py-0.5 rounded ${staleClass}">stale</span>` : ''}
+        </div>
+        <div class="text-xs text-[var(--muted)] mt-0.5">${sig.timestamp || ''}</div>
+      </div>
+      <div class="flex flex-col items-end">
+        <div class="text-xs text-[var(--muted)] mb-1">Confidence</div>
+        <div class="flex items-center gap-2">
+          <div class="conf-bar-bg w-20">
+            <div class="conf-bar" style="width:${sig.confidence}%;background:${confColor}"></div>
+          </div>
+          <span class="text-xs font-bold" style="color:${confColor}">${sig.confidence}%</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Price row with sparkline -->
+    <div class="flex items-center justify-between mb-3">
+      <div>
+        <div class="text-2xl font-bold" style="color:${col}">$${sig.price.toFixed(2)}</div>
+        <div class="text-xs text-[var(--muted)]">VWAP $${sig.vwap.toFixed(2)}
+          <span style="color:${isLong?'var(--green)':'var(--red)'}">${sig.vwap_dist}</span>
+        </div>
+      </div>
+      ${sparkSvg ? `<div class="sparkline-wrap">${sparkSvg}</div>` : ''}
+    </div>
+
+    <!-- Indicators row -->
+    <div class="grid grid-cols-3 gap-2 text-xs mb-3">
+      <div class="text-center">
+        <div class="text-[var(--muted)]">RSI</div>
+        <div class="font-semibold">${sig.rsi}</div>
+      </div>
+      <div class="text-center">
+        <div class="text-[var(--muted)]">Vol</div>
+        <div class="font-semibold">${rvolLabel}</div>
+      </div>
+      <div class="text-center">
+        <div class="text-[var(--muted)]">ATR</div>
+        <div class="font-semibold">$${(sig.atr||0).toFixed(3)}</div>
+      </div>
+    </div>
+
+    <!-- Trade plan row -->
+    <div class="grid grid-cols-3 gap-2 text-xs bg-[var(--card-alt)] rounded-lg p-2 mb-3">
+      <div>
+        <div class="text-[var(--muted)]">Entry</div>
+        <div class="font-bold">$${sig.entry.toFixed(2)}</div>
+      </div>
+      <div>
+        <div class="text-[var(--muted)]">Stop</div>
+        <div class="font-bold text-[var(--red)]">$${sig.stop.toFixed(2)}</div>
+      </div>
+      <div>
+        <div class="text-[var(--muted)]">Target</div>
+        <div class="font-bold text-[var(--green)]">$${sig.target_2.toFixed(2)}</div>
+      </div>
+    </div>
+
+    <div class="text-[10px] text-[var(--muted)] leading-relaxed">${sig.reasoning || ''}</div>
+  </div>`;
+}
+
+// ═══════════════════════════════════════════════════════
+// Positions
+// ═══════════════════════════════════════════════════════
+function renderPositions() {
+  const wrap = document.getElementById('positions-wrap');
+  const list = document.getElementById('positions-list');
+  const pos  = data?.positions || [];
+  if (pos.length === 0) { wrap.classList.add('hidden'); return; }
+  wrap.classList.remove('hidden');
+  list.innerHTML = pos.map(p => {
+    const pnl    = p.unrealized_pl || 0;
+    const pnlPct = ((p.unrealized_plpc || 0) * 100).toFixed(2);
+    const col    = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+    const stopLine   = p.stop   ? `<span class="ml-3">Stop <span class="text-[var(--red)]">$${parseFloat(p.stop).toFixed(2)}</span></span>` : '';
+    const targetLine = p.target ? `<span class="ml-2">Target <span class="text-[var(--green)]">$${parseFloat(p.target).toFixed(2)}</span></span>` : '';
+    return `<div class="card p-3 flex items-center justify-between text-sm">
+      <div class="flex items-center gap-3">
+        <span class="font-bold">${p.symbol}</span>
+        <span class="text-xs text-[var(--muted)]">${p.side} × ${p.qty} @ $${p.avg_entry_price.toFixed(2)}</span>
+        ${stopLine}${targetLine}
+      </div>
+      <div class="text-right">
+        <div class="font-bold" style="color:${col}">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</div>
+        <div class="text-xs" style="color:${col}">${pnl >= 0 ? '+' : ''}${pnlPct}%</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+// ═══════════════════════════════════════════════════════
+// Skipped
+// ═══════════════════════════════════════════════════════
+function renderSkipped() {
+  const list = document.getElementById('skipped-list');
+  const cnt  = document.getElementById('skipped-count');
+  const skipped = data?.skipped || [];
+  cnt.textContent = skipped.length ? `(${skipped.length})` : '';
+  list.innerHTML = skipped.map(s => {
+    const q = document.getElementById('search').value.toLowerCase().trim();
+    if (q && !s.symbol.toLowerCase().includes(q)) return '';
+    return `<div class="flex items-center justify-between text-xs py-1.5 border-b border-[var(--border)] gap-2 cursor-pointer hover:bg-[var(--card-alt)] px-1 rounded"
+                 onclick="openAnalyzeFor('${s.symbol}')">
+      <span class="font-semibold w-14 flex-shrink-0">${s.symbol}</span>
+      <span class="text-[var(--muted)] flex-1 truncate">${s.reason || ''}</span>
+      ${buildConditionDots(s.conditions)}
+    </div>`;
+  }).join('');
+}
+
+function buildConditionDots(cond) {
+  if (!cond || (!cond.long && !cond.short)) return '';
+  // Pick the side with more conditions met; fall back to long only on strict majority
+  const longTrue  = Object.values(cond.long  || {}).filter(Boolean).length;
+  const shortTrue = Object.values(cond.short || {}).filter(Boolean).length;
+  const src = longTrue > shortTrue ? cond.long : cond.short;
+  return '<span class="flex gap-0.5 flex-shrink-0">' +
+    Object.values(src).map(v => `<span class="${v ? 'dot-ok' : 'dot-fail'}">●</span>`).join('') +
+    '</span>';
+}
+
+// ═══════════════════════════════════════════════════════
+// Analyze modal
+// ═══════════════════════════════════════════════════════
+function openWatchlistModal() {
+  document.getElementById('wl-modal').classList.remove('hidden');
+  renderModalList(data?.watchlist || []);
+}
+
+function closeWatchlistModal() {
+  document.getElementById('wl-modal').classList.add('hidden');
+}
+
+function closeAnalyzeModal() {
+  document.getElementById('analyze-modal').classList.add('hidden');
+  analyzeData = null;
+}
+
+function closeModal(e) {
+  if (e.target.classList.contains('modal-overlay')) {
+    closeWatchlistModal();
+    closeAnalyzeModal();
+  }
+}
+
+function openAnalyzeFor(symbol, signal) {
+  currentTab = 'overview';
+  updateTabs();
+  document.getElementById('analyze-title').textContent = symbol;
+  document.getElementById('analyze-body').innerHTML = '<div class="text-center py-8 text-[var(--muted)]">Loading…</div>';
+  document.getElementById('analyze-modal').classList.remove('hidden');
+  fetchAnalysis(symbol, signal);
+}
+
+let _analyzeAbort = null;
+
+async function fetchAnalysis(symbol, signal) {
+  try {
+    const r = await fetch(API_URL + '?symbol=' + encodeURIComponent(symbol), { signal });
+    analyzeData = await r.json();
+  } catch(e) {
+    if (e.name === 'AbortError') return;  // superseded by a newer request — leave UI alone
+    analyzeData = { status: 'error', error: 'API unavailable — is api.py running?' };
+  }
+  renderAnalyzeTab();
+}
+
+function analyzeTicker() {
+  const sym = document.getElementById('analyze-input').value.trim().toUpperCase();
+  if (!sym) return;
+  closeWatchlistModal();
+  openAnalyzeFor(sym);
+}
+
+function analyzeFromBar() {
+  const bar = document.getElementById('ticker-bar');
+  const sym = bar.value.trim().toUpperCase();
+  if (!sym) return;
+  bar.value = '';
+  // Cancel any in-flight analysis request before starting a new one
+  if (_analyzeAbort) { _analyzeAbort.abort(); }
+  _analyzeAbort = new AbortController();
+  openAnalyzeFor(sym, _analyzeAbort.signal);
+}
+
+function switchTab(tab) {
+  currentTab = tab;
+  updateTabs();
+  renderAnalyzeTab();
+}
+
+function updateTabs() {
+  document.querySelectorAll('.tab-btn').forEach(b => {
+    b.classList.toggle('active', b.textContent.toLowerCase() === currentTab);
+  });
+}
+
+function renderAnalyzeTab() {
+  const body = document.getElementById('analyze-body');
+  if (!analyzeData) return;
+  if (analyzeData.status === 'error') {
+    body.innerHTML = `<div class="text-[var(--red)] text-sm py-4">${analyzeData.error}</div>`;
+    return;
+  }
+
+  const f = analyzeData.fundamental || {};
+  const t = analyzeData.technical   || {};
+  const c = analyzeData.conditions  || {};
+
+  switch (currentTab) {
+    case 'overview':
+      body.innerHTML = `
+        <div class="grid grid-cols-2 gap-4 mb-4">
+          <div><div class="text-xs text-[var(--muted)]">Price</div>
+               <div class="text-2xl font-bold">$${(f.current_price||0).toFixed(2)}</div></div>
+          <div><div class="text-xs text-[var(--muted)]">Day Change</div>
+               <div class="text-xl font-bold" style="color:${(f.day_change_pct||0)>=0?'var(--green)':'var(--red)'}">${f.day_change_pct!=null?(f.day_change_pct>=0?'+':'')+f.day_change_pct.toFixed(2)+'%':'—'}</div></div>
+        </div>
+        ${t.sparkline ? `<div class="mb-4">${buildSparkline(t.sparkline, (t.above_vwap||false))}</div>` : ''}
+        <div class="text-xs text-[var(--muted)] leading-relaxed">${f.description || ''}</div>
+        <div class="grid grid-cols-2 gap-2 mt-4 text-xs">
+          ${[['Sector', f.sector],['Industry', f.industry],['Exchange', f.exchange],
+             ['Market Cap', f.market_cap ? '$' + (f.market_cap/1e9).toFixed(2) + 'B' : '—'],
+             ['Avg Volume', f.avg_volume ? (f.avg_volume/1e6).toFixed(1) + 'M' : '—'],
+             ['Beta', f.beta],['52w High', f.week52_high ? '$'+f.week52_high : '—'],
+             ['52w Low',  f.week52_low  ? '$'+f.week52_low  : '—'],
+          ].map(([k,v]) => `<div><span class="text-[var(--muted)]">${k}: </span><span>${v??'—'}</span></div>`).join('')}
+        </div>`;
+      break;
+
+    case 'technical':
+      body.innerHTML = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+        ${[['Price', t.price ? '$'+t.price : '—'],
+           ['VWAP', t.vwap ? '$'+t.vwap : '—'],
+           ['VWAP dist', t.vwap_dist != null ? (t.vwap_dist>=0?'+':'')+t.vwap_dist.toFixed(2)+'%' : '—'],
+           ['RSI', t.rsi],['EMA 9', t.ema9 ? '$'+t.ema9 : '—'],['EMA 21', t.ema21 ? '$'+t.ema21 : '—'],
+           ['Vol Ratio', t.vol_ratio ? t.vol_ratio.toFixed(2)+'×' : '—'],
+           ['SMA 20', t.sma20 ? '$'+t.sma20 : '—'],['SMA 50', t.sma50 ? '$'+t.sma50 : '—'],
+           ['BB Upper', t.bb_upper ? '$'+t.bb_upper : '—'],['BB Lower', t.bb_lower ? '$'+t.bb_lower : '—'],
+           ['MACD', t.macd],['MACD Sig', t.macd_signal],['MACD Hist', t.macd_hist],
+        ].map(([k,v]) => `<div class="stat-card px-3 py-2">
+            <div class="text-[var(--muted)] mb-0.5">${k}</div>
+            <div class="font-semibold">${v??'—'}</div>
+          </div>`).join('')}
+        </div>`;
+      break;
+
+    case 'conditions':
+      const mkRow = (label, ok) =>
+        `<div class="flex items-center gap-3 py-1.5 border-b border-[var(--border)] text-sm">
+          <span style="color:${ok?'var(--green)':'var(--red)';}" class="text-base">${ok ? '✓' : '✗'}</span>
+          <span>${label}</span>
+        </div>`;
+      body.innerHTML = `
+        <div class="mb-4">
+          <h4 class="text-xs font-semibold uppercase tracking-widest text-[var(--green)] mb-2">Long Conditions</h4>
+          ${Object.entries(c.long||{}).map(([k,v]) => mkRow(k.replace(/_/g,' '), v)).join('')}
+        </div>
+        <div>
+          <h4 class="text-xs font-semibold uppercase tracking-widest text-[var(--red)] mb-2">Short Conditions</h4>
+          ${Object.entries(c.short||{}).map(([k,v]) => mkRow(k.replace(/_/g,' '), v)).join('')}
+        </div>`;
+      break;
+
+    case 'fundamental':
+      body.innerHTML = `<div class="grid grid-cols-2 gap-2 text-xs">
+        ${[['Trailing P/E', f.trailing_pe],['Forward P/E', f.forward_pe],
+           ['P/B', f.price_to_book],['P/S', f.price_to_sales],
+           ['EV/EBITDA', f.ev_to_ebitda],['Dividend Yield', f.dividend_yield ? (f.dividend_yield*100).toFixed(2)+'%' : '—'],
+           ['Revenue Growth', f.revenue_growth ? (f.revenue_growth*100).toFixed(1)+'%' : '—'],
+           ['Earnings Growth', f.earnings_growth ? (f.earnings_growth*100).toFixed(1)+'%' : '—'],
+           ['Gross Margin', f.gross_margins ? (f.gross_margins*100).toFixed(1)+'%' : '—'],
+           ['Op Margin', f.operating_margins ? (f.operating_margins*100).toFixed(1)+'%' : '—'],
+           ['Net Margin', f.profit_margins ? (f.profit_margins*100).toFixed(1)+'%' : '—'],
+           ['ROE', f.return_on_equity ? (f.return_on_equity*100).toFixed(1)+'%' : '—'],
+           ['ROA', f.return_on_assets ? (f.return_on_assets*100).toFixed(1)+'%' : '—'],
+           ['D/E', f.debt_to_equity],['Current Ratio', f.current_ratio],
+           ['Short Ratio', f.short_ratio],
+           ['Short % Float', f.short_pct_float ? (f.short_pct_float*100).toFixed(1)+'%' : '—'],
+           ['Inst %', f.institutional_pct ? (f.institutional_pct*100).toFixed(1)+'%' : '—'],
+           ['Analyst Rating', f.analyst_rating],['Target Price', f.target_price ? '$'+f.target_price : '—'],
+           ['# Analysts', f.analyst_count],
+        ].map(([k,v]) => `<div class="flex justify-between border-b border-[var(--border)] py-1.5">
+            <span class="text-[var(--muted)]">${k}</span>
+            <span class="font-semibold">${v??'—'}</span>
+          </div>`).join('')}
+        </div>`;
+      break;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// Polling + keyboard shortcuts
+// ═══════════════════════════════════════════════════════
+let refreshTimer = null;
+
+function scheduleRefresh() {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    try {
+      await fetchData();
+      await loadTradeJournal();
+    } catch(e) {
+      toast('Auto-refresh failed — retrying in 30s', 'error');
+    }
+    scheduleRefresh();
+  }, POLL_MS);
+}
+
+async function triggerRefresh() {
+  clearTimeout(refreshTimer);
+  try {
+    await fetchData();
+    await loadTradeJournal();
+    toast('Refreshed', 'info', 1500);
+  } catch(e) {
+    toast('Refresh failed', 'error');
+  }
+  scheduleRefresh();
+}
+
+document.addEventListener('keydown', e => {
+  const modal1 = !document.getElementById('wl-modal').classList.contains('hidden');
+  const modal2 = !document.getElementById('analyze-modal').classList.contains('hidden');
+  const search  = document.getElementById('search');
+
+  if (e.key === 'Escape') {
+    if (modal1) { closeWatchlistModal(); return; }
+    if (modal2) { closeAnalyzeModal();  return; }
+    // Clear search when no modal is open
+    if (search.value) {
+      search.value = '';
+      if (data) renderCards([...(data.signals||[])].sort((a,b)=>(b.confidence||0)-(a.confidence||0)));
+      renderSkipped();
+    }
+    return;
+  }
+
+  if (e.key === '/' && document.activeElement !== search &&
+      !document.activeElement.matches('input, textarea')) {
+    e.preventDefault();
+    search.focus();
+  }
+});
+
+document.getElementById('search').addEventListener('input', () => {
+  if (!data) return;
+  const sorted = [...(data.signals||[])].sort((a,b)=>(b.confidence||0)-(a.confidence||0));
+  renderCards(sorted);
+  renderSkipped();
+});
+
+// ═══════════════════════════════════════════════════════
+// Boot
+// ═══════════════════════════════════════════════════════
+// Show empty state immediately so page isn't blank before first poll
+updateEmptyState(null);
+
+(async () => {
+  await fetchData();
+  await loadConfig();
+  await loadTradeJournal();
+  scheduleRefresh();
+})();
+</script>
+</body>
+</html>
